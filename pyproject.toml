@@ -1,0 +1,33 @@
+[build-system]
+requires = ["scikit-build-core>=0.10", "pybind11>=2.13"]
+build-backend = "scikit_build_core.build"
+
+[project]
+name = "lob-risk-engine"
+version = "0.1.0"
+description = "Zero-allocation C++20 limit order book with a Python quant replay & risk lab"
+readme = "README.md"
+requires-python = ">=3.9"
+license = { text = "MIT" }
+dependencies = ["numpy>=1.22"]
+
+[project.optional-dependencies]
+test = ["pytest>=7"]
+
+[tool.scikit-build]
+minimum-version = "0.10"
+cmake.version = ">=3.25"
+cmake.build-type = "Release"
+build-dir = "build/py-{wheel_tag}"
+wheel.packages = []
+sdist.exclude = ["build", ".venv", ".github"]
+
+[tool.scikit-build.cmake.define]
+LOB_BUILD_TESTS = "OFF"
+LOB_BUILD_BENCH = "OFF"
+LOB_BUILD_PYTHON = "ON"
+
+[tool.pytest.ini_options]
+testpaths = ["python/tests"]
+pythonpath = ["python"]
+addopts = "-ra"

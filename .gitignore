@@ -1,0 +1,25 @@
+# Build trees
+/build*/
+/cmake-build-*/
+/out/
+CMakeUserPresets.json
+compile_commands.json
+
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+dist/
+_skbuild/
+*.so
+*.pyd
+*.dylib
+*.npz
+
+# Editors / OS
+.DS_Store
+.idea/
+.vscode/
+*.swp
