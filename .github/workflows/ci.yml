@@ -1,0 +1,119 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CMAKE_GENERATOR: Ninja
+
+jobs:
+  # ---------------------------------------------------------------------------------------------
+  sanitizers:
+    name: ${{ matrix.compiler }} -Werror · Debug + ASan/UBSan
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - compiler: gcc-14
+            cxx: g++-14
+          - compiler: clang-18
+            cxx: clang++-18
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install toolchain
+        run: sudo apt-get update && sudo apt-get install -y ninja-build g++-14 clang-18
+      - name: Configure (Debug, -fsanitize=address,undefined)
+        run: >
+          cmake -S . -B build
+          -DCMAKE_BUILD_TYPE=Debug
+          -DCMAKE_CXX_COMPILER=${{ matrix.cxx }}
+          -DLOB_SANITIZE=address,undefined
+          -DLOB_BUILD_BENCH=OFF
+      - name: Build (warnings are errors)
+        run: cmake --build build --parallel
+      - name: Test (full suite incl. 250k differential fuzz and 5M SPSC stress)
+        env:
+          ASAN_OPTIONS: detect_leaks=1:abort_on_error=1:detect_stack_use_after_return=1:strict_init_order=1
+          UBSAN_OPTIONS: print_stacktrace=1:halt_on_error=1
+        run: ctest --test-dir build --output-on-failure --parallel 4
+
+  # ---------------------------------------------------------------------------------------------
+  release:
+    name: gcc-14 -Werror · Release (-O3) fuzz + stress + benchmark smoke
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install toolchain
+        run: sudo apt-get update && sudo apt-get install -y ninja-build g++-14
+      - name: Configure
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=g++-14
+      - name: Build
+        run: cmake --build build --parallel
+      - name: Differential fuzz (250,000 commands vs. reference oracle)
+        run: ./build/test_differential_fuzz
+      - name: Full test suite
+        run: ctest --test-dir build --output-on-failure --parallel 4
+      - name: Benchmark smoke run (1M messages; shared CI runners are noisy)
+        env:
+          LOB_BENCH_MESSAGES: "1000000"
+        run: ./build/bench_throughput | tee -a "$GITHUB_STEP_SUMMARY"
+
+  # ---------------------------------------------------------------------------------------------
+  tsan:
+    name: clang-18 · ThreadSanitizer (SPSC ring + pipeline)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install toolchain
+        run: sudo apt-get update && sudo apt-get install -y ninja-build clang-18
+      - name: Reduce ASLR entropy (TSan shadow-memory layout requirement on 6.x kernels)
+        run: sudo sysctl vm.mmap_rnd_bits=28
+      - name: Configure
+        run: >
+          cmake -S . -B build
+          -DCMAKE_BUILD_TYPE=RelWithDebInfo
+          -DCMAKE_CXX_COMPILER=clang++-18
+          -DLOB_SANITIZE=thread
+          -DLOB_BUILD_BENCH=OFF
+      - name: Build
+        run: cmake --build build --parallel --target test_spsc_stress test_adversarial test_alloc_guard
+      - name: SPSC / pipeline stress under TSan (5M messages)
+        env:
+          TSAN_OPTIONS: halt_on_error=1:second_deadlock_stack=1
+        run: |
+          ./build/test_spsc_stress
+          ./build/test_adversarial
+          ./build/test_alloc_guard
+
+  # ---------------------------------------------------------------------------------------------
+  python:
+    name: pytest · pybind11 extension (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            cxx: g++-14
+          - os: macos-14
+            cxx: clang++
+    env:
+      CXX: ${{ matrix.cxx }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Build & install lob_engine (scikit-build-core, -Werror)
+        run: python -m pip install --upgrade pip && python -m pip install ".[test]"
+      - name: pytest
+        run: python -m pytest -v
+      - name: Replay CLI smoke test
+        run: python python/replay.py --steps 500 --seed 1

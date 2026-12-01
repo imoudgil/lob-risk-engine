@@ -64,7 +64,7 @@ std::string cpu_name() {
 #elif defined(__linux__)
   if (FILE* f = std::fopen("/proc/cpuinfo", "r")) {
     char line[512];
-    while (std::fgets(line, sizeof(line), f) != nullptr) {
+    while (std::fgets(line, static_cast<int>(sizeof(line)), f) != nullptr) {
       if (std::strncmp(line, "model name", 10) == 0) {
         std::fclose(f);
         std::string s = line;
