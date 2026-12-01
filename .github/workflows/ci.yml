@@ -83,7 +83,7 @@ jobs:
           -DLOB_SANITIZE=thread
           -DLOB_BUILD_BENCH=OFF
       - name: Build
-        run: cmake --build build --parallel --target test_spsc_stress test_adversarial test_alloc_guard
+        run: cmake --build build --parallel --target test_spsc_stress test_adversarial
       - name: SPSC / pipeline stress under TSan (5M messages)
         env:
           TSAN_OPTIONS: halt_on_error=1:second_deadlock_stack=1
