@@ -9,6 +9,7 @@
 
 #include <cassert>
 #include <cstddef>
+#include <cstdint>
 #include <memory>
 #include <new>
 #include <stdexcept>
@@ -71,12 +72,13 @@ class MemoryPool {
     LOB_ASAN_POISON(p, sizeof(Slot));
   }
 
+  // Integer address arithmetic: relational comparison of pointers into different objects is
+  // unspecified in C++, so never compare a foreign pointer against the slab with `<`.
   [[nodiscard]] bool owns(const T* p) const noexcept {
-    const auto* b = reinterpret_cast<const std::byte*>(p);
-    const auto* lo = reinterpret_cast<const std::byte*>(slots_.get());
-    const auto* hi = lo + sizeof(Slot) * capacity_;
-    if (b < lo || b >= hi) return false;
-    return static_cast<std::size_t>(b - lo) % sizeof(Slot) == 0;
+    const auto addr = reinterpret_cast<std::uintptr_t>(p);
+    const auto base = reinterpret_cast<std::uintptr_t>(slots_.get());
+    const std::uintptr_t offset = addr - base;  // wraps to a huge value when addr < base
+    return offset < sizeof(Slot) * capacity_ && offset % sizeof(Slot) == 0;
   }
 
   [[nodiscard]] std::size_t in_use() const noexcept { return in_use_; }

@@ -178,3 +178,24 @@ def test_concurrent_access_to_one_book_is_serialised():
     assert not errors
     assert book.order_count == 2 * 200 * 50
     assert book.check_invariants() == (True, "ok")
+
+
+def test_trade_tape_grows_past_bounded_reservation():
+    # Audit finding: the binding used to reserve 2 * N tape entries up front (unbounded memory for
+    # huge batches). Reservation is now capped at 2^20 entries; a batch producing more trades than
+    # the cap must still return the complete, ordered tape.
+    n = (1 << 20) + 50_000
+    book = le.OrderBook(max_orders=1 << 21, max_levels=1 << 10)
+    batch = np.zeros((n + 1, 7), dtype=np.int64)
+    batch[:n, 0] = ADD
+    batch[:n, 1] = np.arange(1, n + 1)
+    batch[:n, 2] = SELL
+    batch[:n, 4] = 100 + (np.arange(n) % 8)
+    batch[:n, 5] = 1
+    batch[n] = cmd(ADD, n + 1, BUY, MARKET, 0, n)  # sweeps every resting order
+    res, trades = book.process_batch(batch)
+    assert res[n, 1] == n and res[n, 4] == n
+    assert trades.shape == (n, 9)
+    assert np.array_equal(trades[:, 0], np.arange(1, n + 1))
+    assert np.all(np.diff(trades[:, 3]) >= 0)  # walked the ask ladder upwards
+    assert book.order_count == 0

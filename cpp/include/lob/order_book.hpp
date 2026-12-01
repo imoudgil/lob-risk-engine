@@ -114,9 +114,12 @@ static_assert(sizeof(PriceLevel) == kCacheLine);
 // Open-addressed OrderId -> OrderNode* map. Capacity is a power of two >= 2x max entries so
 // the load factor never exceeds 0.5; deletion uses backward shifting (no tombstones), so probe
 // lengths stay bounded under unlimited add/cancel churn.
+//
+// The hash is keyed with a per-book secret seed: OrderIds are client-controlled, so an unkeyed
+// hash would let an adversary precompute ids that all share one home slot (hash flooding).
 class OrderIndex {
  public:
-  explicit OrderIndex(std::size_t max_entries);
+  explicit OrderIndex(std::size_t max_entries, std::uint64_t seed = 0x2545F4914F6CDD1DULL);
   [[nodiscard]] OrderNode* find(OrderId id) const noexcept;
   [[nodiscard]] bool insert(OrderId id, OrderNode* node) noexcept;  // false: duplicate or full
   bool erase(OrderId id) noexcept;
@@ -133,6 +136,7 @@ class OrderIndex {
   std::size_t mask_;
   std::size_t max_entries_;
   std::size_t size_{0};
+  std::uint64_t seed_;
 };
 
 // One side of the book: parallel arrays (prices for cache-friendly search, level pointers)
@@ -176,6 +180,10 @@ struct BookConfig {
   std::size_t max_orders{1U << 20};  // maximum simultaneously resting orders
   std::size_t max_levels{1U << 16};  // maximum simultaneously populated price levels (both sides)
   bool self_trade_prevention{true};  // cancel-newest when maker/taker share a non-zero ClientId
+  // Secret key for the order-id hash. 0 = draw from std::random_device at construction (default,
+  // defeats precomputed collisions); any other value gives a reproducible layout. Matching results
+  // never depend on it.
+  std::uint64_t hash_seed{0};
 };
 
 inline constexpr std::size_t kMaxL2Depth = 64;

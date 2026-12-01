@@ -262,6 +262,10 @@ void print_latency_row(const char* name, const Percentiles& p) {
 
 int main(int argc, char** argv) {
   const Args args = parse(argc, argv);
+  if (args.messages == 0) {
+    std::fprintf(stderr, "--messages must be > 0\n");
+    return 2;
+  }
   prefer_performance_core();
   const std::size_t total = args.warmup + args.messages;
   std::fprintf(stderr, "generating %zu commands...\n", total);

@@ -100,9 +100,11 @@ class SPSCRingBuffer {
 
   // ---- either side (approximate when the peer is concurrently active) ----------------
   [[nodiscard]] std::size_t size_approx() const noexcept {
+    // tail is read first, so head >= tail; but an observer thread can be descheduled between
+    // the two loads while both peers advance, so clamp to the physical capacity.
     const std::size_t tail = consumer_.tail.load(std::memory_order_acquire);
     const std::size_t head = producer_.head.load(std::memory_order_acquire);
-    return head - tail;
+    return std::min(head - tail, capacity_);
   }
   [[nodiscard]] bool empty_approx() const noexcept { return size_approx() == 0; }
   [[nodiscard]] std::size_t capacity() const noexcept { return capacity_; }

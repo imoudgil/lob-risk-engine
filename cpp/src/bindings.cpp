@@ -15,6 +15,7 @@
 #include <pybind11/pybind11.h>
 #include <pybind11/stl.h>
 
+#include <algorithm>
 #include <cstdint>
 #include <limits>
 #include <mutex>
@@ -118,7 +119,10 @@ class PyOrderBook {
     py::array_t<std::int64_t> results({n, kResultCols});
     std::int64_t* res = results.mutable_data();  // private until returned: safe without GIL
     std::vector<TapeEntry> tape;
-    tape.reserve(static_cast<std::size_t>(n) * 2 + 16);
+    // Bounded up-front reservation: 2 trades/command is typical, but a huge batch must not
+    // eagerly reserve gigabytes; the vector grows geometrically beyond the cap if needed.
+    constexpr std::size_t kMaxReserve = std::size_t{1} << 20;
+    tape.reserve(std::min(static_cast<std::size_t>(n) * 2 + 16, kMaxReserve));
     bool overflowed = false;
     {
       py::gil_scoped_release release;

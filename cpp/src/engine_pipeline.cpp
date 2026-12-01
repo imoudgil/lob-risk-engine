@@ -35,6 +35,7 @@ void EnginePipeline::start() {
   if (thread_.joinable()) return;
   stop_requested_.store(false, std::memory_order_relaxed);
   abort_.store(false, std::memory_order_relaxed);
+  finished_.store(false, std::memory_order_relaxed);
   thread_ = std::thread([this] {
 #if defined(__APPLE__)
     // No hard affinity on macOS: request the latency-critical QoS class (performance cores).
@@ -42,6 +43,8 @@ void EnginePipeline::start() {
     pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0);
 #endif
     run();
+    // Release: every event pushed by run() happens-before a drainer that observes `finished_`.
+    finished_.store(true, std::memory_order_release);
   });
 }
 

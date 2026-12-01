@@ -4,6 +4,7 @@
 #include <bit>
 #include <cassert>
 #include <limits>
+#include <random>
 #include <stdexcept>
 
 namespace lob {
@@ -22,7 +23,8 @@ namespace {
 }  // namespace
 
 // ---------------------------------------------------------------- OrderIndex
-OrderIndex::OrderIndex(std::size_t max_entries) : mask_(0), max_entries_(max_entries) {
+OrderIndex::OrderIndex(std::size_t max_entries, std::uint64_t seed)
+    : mask_(0), max_entries_(max_entries), seed_(seed) {
   if (max_entries == 0 || max_entries > (std::numeric_limits<std::size_t>::max() >> 3)) {
     throw std::invalid_argument("OrderIndex: invalid max_entries");
   }
@@ -32,7 +34,7 @@ OrderIndex::OrderIndex(std::size_t max_entries) : mask_(0), max_entries_(max_ent
 }
 
 std::size_t OrderIndex::home_slot(OrderId id) const noexcept {
-  return static_cast<std::size_t>(mix64(id)) & mask_;
+  return static_cast<std::size_t>(mix64(id ^ seed_)) & mask_;
 }
 
 OrderNode* OrderIndex::find(OrderId id) const noexcept {
@@ -140,6 +142,12 @@ using detail::OrderNode;
 using detail::PriceLevel;
 
 namespace {
+[[nodiscard]] std::uint64_t resolve_seed(std::uint64_t configured) {
+  if (configured != 0) return configured;
+  std::random_device rd;
+  return (static_cast<std::uint64_t>(rd()) << 32) ^ static_cast<std::uint64_t>(rd()) ^
+         0x9E3779B97F4A7C15ULL;
+}
 [[nodiscard]] constexpr OpResult rejected(RejectReason reason) noexcept {
   OpResult r;
   r.reject = reason;
@@ -156,7 +164,7 @@ OrderBook::OrderBook(const BookConfig& config)
     : config_(config),
       order_pool_(config.max_orders),
       level_pool_(config.max_levels),
-      index_(config.max_orders),
+      index_(config.max_orders, resolve_seed(config.hash_seed)),
       bids_(Side::Buy, config.max_levels),
       asks_(Side::Sell, config.max_levels) {}
 
